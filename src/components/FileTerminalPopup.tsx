@@ -62,9 +62,9 @@ const Transcript = styled.div`
   pre { max-width: 100%; }
 `;
 
-type Props = { filePath: string; fileName: string; onClose: () => void };
+export type PopupFile = { filePath: string; title: string; kind: "blog" | "bookmark" };
 
-export default function BlogTerminalPopup({ filePath, fileName, onClose }: Props) {
+export default function FileTerminalPopup({ filePath, title, kind, onClose }: PopupFile & { onClose: () => void }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
@@ -86,8 +86,8 @@ export default function BlogTerminalPopup({ filePath, fileName, onClose }: Props
     }}>
       <Titlebar>
         <span aria-hidden="true">›_</span>
-        <h2 id={titleId}>{fileName}</h2>
-        <button type="button" aria-label="Close blog popup" onClick={onClose}>×</button>
+        <h2 id={titleId}>{title}</h2>
+        <button type="button" aria-label={`Close ${kind} popup`} onClick={onClose}>×</button>
       </Titlebar>
       <Transcript ref={transcriptRef} tabIndex={-1}>
         <div><TermInfo />{displayCommand}</div>

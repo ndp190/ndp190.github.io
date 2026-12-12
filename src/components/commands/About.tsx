@@ -1,4 +1,4 @@
-import { useContext, useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   BlogLink,
   BlogList,
@@ -15,8 +15,7 @@ import {
   WeatherInfo,
 } from "../styles/Welcome.styled";
 import { useHomeContext } from "@/contexts";
-import { termContext } from "../Terminal";
-import BlogTerminalPopup from "../BlogTerminalPopup";
+import FileTerminalPopup, { type PopupFile } from "../FileTerminalPopup";
 import { projects } from "@/data/projects";
 import { FileNode } from "@/types/files";
 import { fetchWeather, getWeatherType, WeatherData } from "@/utils/weatherService";
@@ -75,7 +74,6 @@ function formatDateTime(timestamp: number): string {
 
 const About: React.FC = () => {
   const { allFileNode, bookmarks } = useHomeContext();
-  const { executeCommand } = useContext(termContext);
   const blogPosts = getBlogPosts(allFileNode);
   const recentBookmarks = bookmarks.slice(0, 5); // Show last 5 bookmarks
 
@@ -90,26 +88,36 @@ const About: React.FC = () => {
     fetchWeather().then(setWeather);
   }, []);
 
-  const [openBlog, setOpenBlog] = useState<{ filePath: string; fileName: string } | null>(null);
-  const blogTrigger = useRef<HTMLButtonElement | null>(null);
-  const showBlog = (trigger: HTMLButtonElement, filePath: string, fileName: string) => {
-    blogTrigger.current = trigger;
-    setOpenBlog({ filePath, fileName });
+  const [openFile, setOpenFile] = useState<PopupFile | null>(null);
+  const fileTrigger = useRef<HTMLButtonElement | null>(null);
+  const showFile = (trigger: HTMLButtonElement, file: PopupFile) => {
+    fileTrigger.current = trigger;
+    setOpenFile(file);
   };
-  const closeBlog = () => {
-    setOpenBlog(null);
-    requestAnimationFrame(() => blogTrigger.current?.focus());
+  const closeFile = () => {
+    const trigger = fileTrigger.current;
+    setOpenFile(null);
+    requestAnimationFrame(() => trigger?.focus());
   };
 
-  const handleBookmarkClick = (bookmarkKey: string) => {
-    if (executeCommand) {
-      executeCommand(`cat bookmarks/${bookmarkKey}.md`);
-    }
-  };
+  const fileButton = (file: PopupFile, label = file.title) => (
+    <BlogLink as="button" type="button" aria-haspopup="dialog" aria-label={file.title}
+      onClick={event => showFile(event.currentTarget, file)}
+      onKeyDown={event => {
+        if (event.key === "Enter") event.preventDefault();
+      }}
+      onKeyUp={event => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        showFile(event.currentTarget, file);
+      }}>
+      {label}
+    </BlogLink>
+  );
 
   return (
     <HeroContainer data-testid="about">
-      {openBlog && <BlogTerminalPopup {...openBlog} onClose={closeBlog} />}
+      {openFile && <FileTerminalPopup {...openFile} onClose={closeFile} />}
       <div className="info-section">
         <PreName>
           {`
@@ -148,18 +156,7 @@ const About: React.FC = () => {
                 return (
                   <div key={post.name}>
                     <span className="file-info">{size}  {date}  </span>
-                    <BlogLink as="button" type="button" aria-haspopup="dialog"
-                      onClick={event => showBlog(event.currentTarget, filePath, post.name)}
-                      onKeyDown={event => {
-                        if (event.key === "Enter") event.preventDefault();
-                      }}
-                      onKeyUp={event => {
-                        if (event.key !== "Enter") return;
-                        event.preventDefault();
-                        showBlog(event.currentTarget, filePath, post.name);
-                      }}>
-                      {post.name}
-                    </BlogLink>
+                    {fileButton({ filePath, title: post.name, kind: "blog" })}
                   </div>
                 );
               })}
@@ -171,15 +168,14 @@ const About: React.FC = () => {
           <>
             <div>+ Recent bookmarks (<Cmd>ls bookmarks</Cmd>):</div>
             <BlogList>
-              {recentBookmarks.map((bookmark) => {
-                return (
-                  <div key={bookmark.key}>
-                    <BlogLink onClick={() => handleBookmarkClick(bookmark.key)}>
-                      {bookmark.title.length > 60 ? bookmark.title.slice(0, 60) + '...' : bookmark.title}
-                    </BlogLink>
-                  </div>
-                );
-              })}
+              {recentBookmarks.map(({ key, title }) => (
+                <div key={key}>
+                  {fileButton(
+                    { filePath: `bookmarks/${key}.md`, title, kind: "bookmark" },
+                    title.length > 60 ? title.slice(0, 60) + '...' : title,
+                  )}
+                </div>
+              ))}
             </BlogList>
             <Seperator>----</Seperator>
           </>
