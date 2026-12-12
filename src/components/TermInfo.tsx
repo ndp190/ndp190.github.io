@@ -1,11 +1,10 @@
-import { User, WebsiteName, Wrapper } from "./styles/TerminalInfo.styled";
+import { Prompt, Path, Wrapper } from "./styles/TerminalInfo.styled";
 
-const TermInfo = () => {
-  return (
-    <Wrapper>
-      <User>visitor</User>@<WebsiteName>nikk</WebsiteName>:~$
-    </Wrapper>
-  );
-};
+const TermInfo = ({ cwd = "" }: { cwd?: string }) => (
+  <Wrapper>
+    <Path>nikkdev.com {cwd ? `~/${cwd}` : "~"}</Path>
+    <Prompt aria-hidden="true">❯</Prompt>
+  </Wrapper>
+);
 
 export default TermInfo;

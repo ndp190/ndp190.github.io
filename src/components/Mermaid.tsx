@@ -1,32 +1,43 @@
-import { useEffect, useRef, useState, memo } from 'react';
-import mermaid from 'mermaid';
+import { useEffect, useState, memo } from 'react';
 import styled from 'styled-components';
 
-// Initialize mermaid with dark theme settings
-mermaid.initialize({
-  startOnLoad: false,
-  theme: 'dark',
-  themeVariables: {
-    primaryColor: '#fabd2f',
-    primaryTextColor: '#ebdbb2',
-    primaryBorderColor: '#fabd2f',
-    lineColor: '#ebdbb2',
-    secondaryColor: '#3c3836',
-    tertiaryColor: '#504945',
-    background: '#282828',
-    mainBkg: '#3c3836',
-    secondBkg: '#504945',
-    nodeBorder: '#fabd2f',
-    clusterBkg: '#3c3836',
-    clusterBorder: '#504945',
-    titleColor: '#fabd2f',
-    edgeLabelBackground: '#282828',
-  },
-  flowchart: {
-    htmlLabels: true,
-    curve: 'basis',
-  },
-});
+let mermaidPromise: Promise<typeof import('mermaid')['default']> | undefined;
+
+function loadMermaid() {
+  mermaidPromise ??= import('mermaid').then(({ default: mermaid }) => {
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'dark',
+      themeVariables: {
+        primaryColor: '#fabd2f',
+        primaryTextColor: '#ebdbb2',
+        primaryBorderColor: '#fabd2f',
+        lineColor: '#ebdbb2',
+        secondaryColor: '#3c3836',
+        tertiaryColor: '#504945',
+        background: '#282828',
+        mainBkg: '#3c3836',
+        secondBkg: '#504945',
+        nodeBorder: '#fabd2f',
+        clusterBkg: '#3c3836',
+        clusterBorder: '#504945',
+        titleColor: '#fabd2f',
+        edgeLabelBackground: '#282828',
+      },
+      flowchart: {
+        htmlLabels: true,
+        curve: 'basis',
+      },
+    });
+    return mermaid;
+  }).catch((error: unknown) => {
+    // Allow a subsequent diagram to retry a transient chunk-load failure.
+    mermaidPromise = undefined;
+    throw error;
+  });
+  return mermaidPromise;
+}
 
 const MermaidContainer = styled.div`
   margin: 1.5rem 0;
@@ -78,7 +89,6 @@ const Mermaid: React.FC<MermaidProps> = memo(({ chart }) => {
   const [svgContent, setSvgContent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRendering, setIsRendering] = useState(true);
-  const idRef = useRef(`mermaid-${++mermaidIdCounter}-${Date.now()}`);
 
   useEffect(() => {
     let isMounted = true;
@@ -88,11 +98,9 @@ const Mermaid: React.FC<MermaidProps> = memo(({ chart }) => {
         setIsRendering(true);
         setError(null);
 
-        // Generate a unique ID for this render
+        const mermaid = await loadMermaid();
+        if (!isMounted) return;
         const renderId = `mermaid-${++mermaidIdCounter}-${Date.now()}`;
-        idRef.current = renderId;
-
-        // Render the mermaid diagram
         const { svg } = await mermaid.render(renderId, chart);
 
         // Only update state if component is still mounted

@@ -32,12 +32,13 @@ const GlobalStyle = createGlobalStyle`
   }
 
   body {
-    font-family: 'JetBrains Mono', 'IBM Plex Mono', 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
-    font-weight: 500;
+    font-family: 'Menlo', 'SF Mono', 'Monaco', 'Consolas', monospace;
+    font-size: 14.5px;
+    line-height: 1.25;
+    font-weight: 400;
     background-color: ${({ theme }) => theme.colors?.body};
     color: ${({ theme }) => theme.colors?.text[100]};
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+    -webkit-font-smoothing: auto;
   }
 
   /* ===== Custom Scroll Bar ===== */
@@ -66,6 +67,9 @@ const GlobalStyle = createGlobalStyle`
   input[type=text]:focus-visible {
     outline: none;
   }
+
+  a:focus-visible, button:focus-visible { outline: 1px solid currentColor; outline-offset: 3px; }
+  ::selection { background: #665c54; color: #ebdbb2; }
 
   .sr-only {
     position: absolute;

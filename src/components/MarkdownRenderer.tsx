@@ -4,6 +4,8 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
+import type { PluggableList } from "unified";
 import styled from "styled-components";
 import "katex/dist/katex.min.css";
 import Mermaid from "./Mermaid";
@@ -12,6 +14,12 @@ export const MarkdownWrapper = styled.div`
   margin: 0.5rem auto 1rem;
   line-height: 1.75;
   max-width: 80ch;
+
+  video {
+    max-width: 100%;
+    width: 600px;
+    height: auto;
+  }
 
   h1, h2, h3, h4, h5, h6 {
     color: ${({ theme }) => theme.colors.primary};
@@ -214,16 +222,34 @@ export const MarkdownWrapper = styled.div`
   }
 `;
 
+const markdownHtmlSchema: typeof defaultSchema = {
+  ...defaultSchema,
+  tagNames: [...(defaultSchema.tagNames ?? []), "mark", "video"],
+  attributes: {
+    ...defaultSchema.attributes,
+    div: [...(defaultSchema.attributes?.div ?? []), ["className", "annotation-bubble", "reading-progress-marker"]],
+    span: [...(defaultSchema.attributes?.span ?? []), ["className", "annotation-bubble-arrow"]],
+    mark: [["className", "annotation-highlight"]],
+    video: ["autoPlay", "controls", "loop", "muted", "playsInline", "poster", "src"],
+    source: ["src", "type"],
+    code: [...(defaultSchema.attributes?.code ?? []), ["className", "math-inline", "math-display"]],
+  },
+};
+
+const plainMarkdown: PluggableList = [[rehypeKatex, { trust: false }]];
+const htmlMarkdown: PluggableList = [
+  rehypeRaw,
+  [rehypeSanitize, markdownHtmlSchema],
+  [rehypeKatex, { trust: false }],
+];
+
 interface MarkdownRendererProps {
   content: string;
   allowHtml?: boolean;
 }
 
 const MarkdownRenderer: React.FC<MarkdownRendererProps> = memo(({ content, allowHtml = false }) => {
-  const rehypePlugins = useMemo(
-    () => (allowHtml ? [rehypeKatex, rehypeRaw] : [rehypeKatex]),
-    [allowHtml]
-  );
+  const rehypePlugins = allowHtml ? htmlMarkdown : plainMarkdown;
 
   const remarkPlugins = useMemo(() => [remarkGfm, remarkMath], []);
 

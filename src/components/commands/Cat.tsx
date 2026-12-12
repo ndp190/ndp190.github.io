@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { termContext } from "../Terminal";
 import { useHomeContext, useLanguageContext } from "@/contexts";
-import { findFileByPath } from "@/utils/fileUtils";
+import { resolveVirtualPath, virtualNode } from "@/utils/terminalCommand";
 import { UsageDiv } from "../styles/Output.styled";
 import MarkdownRenderer, { MarkdownWrapper } from "../MarkdownRenderer";
 import { fetchBookmarkContent } from "@/utils/bookmarkService";
@@ -52,8 +52,19 @@ function insertReadingProgressMarker(markdown: string, scrollPercentage: number)
   return markdown.slice(0, insertAt) + '\n\n<div class="reading-progress-marker">Nikk is currently reading here</div>\n' + markdown.slice(insertAt);
 }
 
+function validBookmarkUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const Cat: React.FC = () => {
-  const { arg, index } = useContext(termContext);
+  const { arg, index, cwd } = useContext(termContext);
   const { allFileNode, translations, bookmarks } = useHomeContext();
   const { language } = useLanguageContext();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -64,7 +75,8 @@ const Cat: React.FC = () => {
   const [bookmarkLoading, setBookmarkLoading] = useState(false);
   const [bookmarkError, setBookmarkError] = useState<string | null>(null);
 
-  const filePath = arg[0] || "";
+  const filename = arg[0] ?? "";
+  const filePath = resolveVirtualPath(filename, cwd);
   const isBookmarkPath = filePath.startsWith("bookmarks/");
 
   // Find bookmark if it's a bookmark path
@@ -72,72 +84,56 @@ const Cat: React.FC = () => {
     ? bookmarks.find(b => `bookmarks/${b.key}.md` === filePath)
     : null;
 
-  // Load bookmark content
+  // Attempt each mounted command once; a failed fetch must not loop.
+  const bookmarkKey = bookmark?.key;
   useEffect(() => {
-    if (!bookmark || bookmarkContent !== null || bookmarkLoading) return;
-
+    if (!bookmarkKey) return;
+    let active = true;
     setBookmarkLoading(true);
-    fetchBookmarkContent(bookmark.key)
-      .then(content => {
-        setBookmarkContent(content);
-        setBookmarkLoading(false);
-      })
-      .catch(() => {
-        setBookmarkError("Failed to load bookmark content");
-        setBookmarkLoading(false);
-      });
-  }, [bookmark, bookmarkContent, bookmarkLoading]);
+    setBookmarkError(null);
+    setBookmarkContent(null);
+    fetchBookmarkContent(bookmarkKey)
+      .then(content => { if (active) setBookmarkContent(content); })
+      .catch(() => { if (active) setBookmarkError("Failed to load bookmark content"); })
+      .finally(() => { if (active) setBookmarkLoading(false); });
+    return () => { active = false; };
+  }, [bookmarkKey]);
 
-  // Scroll to the top of the content when cat command is first executed
-  // Wait for media (images/videos) to load to avoid layout shift
+  // Scroll once when the command output is ready, without keeping media
+  // listeners or pending scrolls attached to an old transcript entry.
   useEffect(() => {
-    if (index === 0 && contentRef.current && !hasScrolled.current) {
+    const content = contentRef.current;
+    if (index !== 0 || !content || hasScrolled.current) return;
+
+    const media = [...content.querySelectorAll('img, video')];
+    const pending = new Set(media.filter(el =>
+      el instanceof HTMLImageElement ? !el.complete :
+        el instanceof HTMLVideoElement && el.readyState < 2
+    ));
+    const events = ["load", "loadeddata", "error"] as const;
+    const scrollToTop = () => {
+      if (hasScrolled.current) return;
       hasScrolled.current = true;
-
-      const scrollToTop = () => {
-        contentRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
-      };
-
-      // Find all media elements
-      const images = contentRef.current.querySelectorAll('img');
-      const videos = contentRef.current.querySelectorAll('video');
-      const mediaElements = [...images, ...videos];
-
-      if (mediaElements.length === 0) {
-        // No media, scroll immediately
-        setTimeout(scrollToTop, 50);
-      } else {
-        // Wait for all media to load
-        let loadedCount = 0;
-        const totalMedia = mediaElements.length;
-
-        const onMediaLoad = () => {
-          loadedCount++;
-          if (loadedCount >= totalMedia) {
-            scrollToTop();
-          }
-        };
-
-        mediaElements.forEach((el) => {
-          if (el instanceof HTMLImageElement && el.complete) {
-            onMediaLoad();
-          } else if (el instanceof HTMLVideoElement && el.readyState >= 2) {
-            onMediaLoad();
-          } else {
-            el.addEventListener('load', onMediaLoad, { once: true });
-            el.addEventListener('loadeddata', onMediaLoad, { once: true });
-            el.addEventListener('error', onMediaLoad, { once: true });
-          }
-        });
-
-        // Fallback scroll after 2 seconds if media takes too long
-        setTimeout(scrollToTop, 2000);
-      }
+      content.scrollIntoView({ behavior: 'auto', block: 'start' });
+    };
+    const onMediaLoad = (event: Event) => {
+      if (event.currentTarget instanceof Element) pending.delete(event.currentTarget);
+      if (pending.size === 0) scrollToTop();
+    };
+    for (const el of pending) {
+      for (const event of events) el.addEventListener(event, onMediaLoad);
     }
+    const timer = window.setTimeout(scrollToTop, pending.size === 0 ? 50 : 2000);
+    return () => {
+      window.clearTimeout(timer);
+      for (const el of media) {
+        for (const event of events) el.removeEventListener(event, onMediaLoad);
+      }
+    };
   }, [index, bookmarkContent]);
 
   // Check if file path is provided
-  if (arg.length === 0) {
+  if (arg.length !== 1 || !filename) {
     return <UsageDiv>Usage: cat &lt;file&gt;</UsageDiv>;
   }
 
@@ -168,15 +164,20 @@ const Cat: React.FC = () => {
         processedContent = insertReadingProgressMarker(processedContent, scrollPercentage);
       }
 
-      // Add original article link at the start
-      const originalLink = `<div class="original-article-link">📎 Original: <a href="${bookmark.url}" target="_blank" rel="noopener noreferrer">${bookmark.url}</a></div>\n\n`;
+      // Keep manifest data as React text instead of interpolating it into HTML.
+      const originalUrl = validBookmarkUrl(bookmark.url);
 
       return (
         <MarkdownWrapper ref={contentRef}>
           {isFavourite && (
             <FavouriteIndicator>* Nikk liked this article</FavouriteIndicator>
           )}
-          <MarkdownRenderer content={originalLink + processedContent} allowHtml />
+          <div className="original-article-link">
+            📎 Original: {originalUrl ? (
+              <a href={originalUrl} target="_blank" rel="noopener noreferrer">{bookmark.url}</a>
+            ) : bookmark.url}
+          </div>
+          <MarkdownRenderer content={processedContent} allowHtml />
         </MarkdownWrapper>
       );
     }
@@ -185,7 +186,7 @@ const Cat: React.FC = () => {
   }
 
   // Find the file in the file tree
-  const file = findFileByPath(allFileNode, filePath);
+  const file = virtualNode(allFileNode, filePath);
 
   if (!file) {
     return <ErrorMessage>cat: {filePath}: No such file or directory</ErrorMessage>;
@@ -204,7 +205,7 @@ const Cat: React.FC = () => {
     }
   }
 
-  if (!content) {
+  if (content === undefined) {
     return <ErrorMessage>cat: {filePath}: Unable to read file</ErrorMessage>;
   }
 

@@ -2,11 +2,7 @@ import { useContext, useEffect } from "react";
 import _ from "lodash";
 import { Wrapper } from "../styles/Output.styled";
 import { ThemeSpan, ThemesWrapper } from "../styles/Themes.styled";
-import {
-  checkThemeSwitch,
-  getCurrentCmdArry,
-  isArgInvalid,
-} from "../../utils/funcs";
+import { isArgInvalid } from "../../utils/funcs";
 import { termContext } from "../Terminal";
 import theme from "../styles/themes";
 import Usage from "../Usage";
@@ -15,19 +11,15 @@ import { useThemeContext } from "@/contexts";
 const myThemes = _.keys(theme);
 
 const Themes: React.FC = () => {
-  const { arg, history, rerender } = useContext(termContext);
+  const { arg, index, rerender } = useContext(termContext);
 
   const themeSwitcher = useThemeContext();
 
-  /* ===== get current command ===== */
-  const currentCommand = getCurrentCmdArry(history);
-
-  /* ===== check current command makes redirect ===== */
+  const requestedTheme = arg[1];
+  const validTheme = !isArgInvalid(arg, "set", myThemes);
   useEffect(() => {
-    if (checkThemeSwitch(rerender, currentCommand, myThemes)) {
-      themeSwitcher?.(theme[currentCommand[2]]);
-    }
-  }, [arg, rerender, currentCommand, themeSwitcher]);
+    if (index === 0 && rerender && validTheme) themeSwitcher?.(theme[requestedTheme]);
+  }, [index, requestedTheme, rerender, themeSwitcher, validTheme]);
 
   /* ===== check arg is valid ===== */
   const checkArg = () =>

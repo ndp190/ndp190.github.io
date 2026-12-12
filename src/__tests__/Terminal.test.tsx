@@ -36,7 +36,7 @@ const mockFileTree: FileNode = {
       path: 'docs',
       isDirectory: true,
       children: [
-        { name: 'readme.md', path: 'docs/readme.md', isDirectory: false },
+        { name: 'readme.md', path: 'docs/readme.md', isDirectory: false, content: 'Fixture handbook' },
       ],
     },
   ],
@@ -160,6 +160,55 @@ describe('Terminal component', () => {
     });
   });
 
+  describe('shell navigation', () => {
+    function submit(input: HTMLInputElement, command: string) {
+      fireEvent.change(input, { target: { value: command } });
+      fireEvent.submit(input.closest('form')!);
+    }
+
+    it('keeps the working directory and its previous output stable', () => {
+      renderTerminal();
+      const input = screen.getByTitle('terminal-input') as HTMLInputElement;
+      submit(input, 'cd docs');
+      submit(input, 'pwd');
+      expect(screen.getByTestId('latest-output')).toHaveTextContent('/docs');
+      submit(input, 'cat   "readme.md"');
+      expect(screen.getByTestId('latest-output')).toHaveTextContent('Fixture handbook');
+      submit(input, 'cd ..');
+      submit(input, 'ls');
+      expect(screen.getByTestId('latest-output')).toHaveTextContent('docs/');
+      expect(screen.getByText('Fixture handbook')).toBeInTheDocument();
+    });
+
+    it('reports invalid paths and never executes shell expressions', () => {
+      renderTerminal();
+      const input = screen.getByTitle('terminal-input') as HTMLInputElement;
+      submit(input, 'cd docs/readme.md');
+      expect(screen.getByTestId('latest-output')).toHaveTextContent('Not a directory');
+      submit(input, 'echo $(date); pwd');
+      expect(screen.getByTestId('latest-output')).toHaveTextContent('$(date); pwd');
+      submit(input, 'echo "draft');
+      expect(screen.getByText(/unfinished quote/)).toBeInTheDocument();
+    });
+
+    it('restores an unfinished draft after scrolling through command history', () => {
+      renderTerminal();
+      const input = screen.getByTitle('terminal-input') as HTMLInputElement;
+      submit(input, 'pwd');
+      fireEvent.change(input, { target: { value: 'cat dr' } });
+      fireEvent.keyDown(input, { key: 'ArrowUp' });
+      expect(input.value).toBe('pwd');
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(input.value).toBe('cat dr');
+    });
+
+    it('does not trap Tab when no completion is available', () => {
+      renderTerminal();
+      const input = screen.getByTitle('terminal-input') as HTMLInputElement;
+      expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
+    });
+  });
+
   describe('keyboard shortcuts', () => {
     it('clears terminal with Ctrl+L', () => {
       renderTerminal();
@@ -207,7 +256,7 @@ describe('Terminal component', () => {
       renderTerminal();
 
       const input = screen.getByTitle('terminal-input') as HTMLInputElement;
-      // 'c' matches cat, clear
+      // 'c' matches cat, clear, cd
       fireEvent.change(input, { target: { value: 'c' } });
       fireEvent.keyDown(input, { key: 'Tab' });
 
@@ -320,7 +369,7 @@ describe('Terminal component', () => {
       renderTerminal();
 
       const input = screen.getByTitle('terminal-input') as HTMLInputElement;
-      // 'c' matches cat, clear
+      // 'c' matches cat, clear, cd
       fireEvent.change(input, { target: { value: 'c' } });
 
       // First Tab - selects first match (cat)
@@ -331,7 +380,9 @@ describe('Terminal component', () => {
       fireEvent.keyDown(input, { key: 'Tab' });
       expect(input.value).toBe('clear');
 
-      // Third Tab - cycles back to first (cat)
+      // Third Tab selects cd; fourth wraps back to cat.
+      fireEvent.keyDown(input, { key: 'Tab' });
+      expect(input.value).toBe('cd');
       fireEvent.keyDown(input, { key: 'Tab' });
       expect(input.value).toBe('cat');
     });
@@ -367,8 +418,8 @@ describe('Terminal component', () => {
       fireEvent.keyDown(input, { key: 'Tab' });
 
       // The hints should be shown, and one should be highlighted
-      const hints = screen.getAllByText(/^(cat|clear)$/);
-      expect(hints.length).toBe(2);
+      const hints = screen.getAllByText(/^(cat|clear|cd)$/);
+      expect(hints.length).toBe(3);
 
       // Check that there's a hint with highlighted style (background color applied)
       // The highlighted hint should have the $highlighted prop

@@ -16,6 +16,7 @@ import BookmarkPage from '@/pages/BookmarkPage';
 
 // Import generated data
 import fileTreeData from '@/data/fileTree.json';
+import { projectFolder } from '@/data/projects';
 import translationsData from '@/data/translations.json';
 
 const MANIFEST_URL = 'https://r2.nikkdev.com/bookmark/manifest.json';
@@ -36,14 +37,11 @@ function createBookmarksFolder(bookmarks: BookmarkManifestItem[]): FileNode {
   };
 }
 
-// Add bookmarks folder to file tree
-function addBookmarksToFileTree(fileTree: FileNode, bookmarks: BookmarkManifestItem[]): FileNode {
-  if (bookmarks.length === 0) return fileTree;
-
-  const bookmarksFolder = createBookmarksFolder(bookmarks);
+// Add the project directory and runtime bookmarks to the generated tree
+function addDynamicFolders(fileTree: FileNode, bookmarks: BookmarkManifestItem[]): FileNode {
   return {
     ...fileTree,
-    children: [...(fileTree.children || []), bookmarksFolder],
+    children: [...(fileTree.children || []), projectFolder(), ...(bookmarks.length ? [createBookmarksFolder(bookmarks)] : [])],
   };
 }
 
@@ -73,18 +71,6 @@ function App() {
       }
     };
     fetchBookmarks();
-  }, []);
-
-  // Disable browser's default behavior
-  // to prevent the page go up when Up Arrow is pressed
-  useEffect(() => {
-    window.addEventListener(
-      "keydown",
-      e => {
-        ["ArrowUp", "ArrowDown"].indexOf(e.code) > -1 && e.preventDefault();
-      },
-      false
-    );
   }, []);
 
   useEffect(() => {
@@ -126,7 +112,7 @@ function App() {
 
   // Merge file tree with bookmarks folder
   const allFileNode = useMemo(() =>
-    addBookmarksToFileTree(fileTreeData as FileNode, bookmarks),
+    addDynamicFolders(fileTreeData as FileNode, bookmarks),
     [bookmarks]
   );
 

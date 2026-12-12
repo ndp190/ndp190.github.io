@@ -1,8 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './local-fixtures.js';
 
 test.describe('Autocomplete Behavior', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
     await page.waitForSelector('[data-testid="terminal-wrapper"]');
   });
 
@@ -69,13 +69,7 @@ test.describe('Autocomplete Behavior', () => {
     await input.press('Tab');
 
     // Input should be updated to first directory (blog/ or bookmarks/)
-    // Wait a bit for state to update
-    await page.waitForTimeout(100);
-    const value = await input.inputValue();
-
-    // Should complete to a directory (ends with /)
-    // Either single match completion or cycling to first match
-    expect(value).toMatch(/^ls [a-z]+\/$/);
+    await expect(input).toHaveValue(/^ls [a-z]+\/$/);
   });
 
   test('shows file hints for ls command inside directory', async ({ page }) => {
@@ -141,8 +135,7 @@ test.describe('Autocomplete Behavior', () => {
     await input.fill('help');
     await input.press('Enter');
 
-    // Wait for command to execute
-    await page.waitForTimeout(500);
+    await expect(page.getByTestId('latest-output')).toContainText('help');
 
     // Now try autocomplete
     await input.fill('abo');
@@ -166,7 +159,9 @@ test.describe('Autocomplete Behavior', () => {
     await input.press('Tab');
     await expect(input).toHaveValue('clear');
 
-    // Third Tab - cycles back to first
+    // New CLI command cd also matches; cycle through all candidates.
+    await input.press('Tab');
+    await expect(input).toHaveValue('cd');
     await input.press('Tab');
     await expect(input).toHaveValue('cat');
   });
@@ -188,7 +183,10 @@ test.describe('Autocomplete Behavior', () => {
     expect(secondValue).toMatch(/^cat blog\/.*\.md$/);
     expect(secondValue).not.toBe(firstValue);
 
-    // Third Tab - cycles back
+    // Third file is distinct, then the fourth Tab returns to the first.
+    await input.press('Tab');
+    expect(await input.inputValue()).not.toBe(firstValue);
+    expect(await input.inputValue()).not.toBe(secondValue);
     await input.press('Tab');
     await expect(input).toHaveValue(firstValue);
   });

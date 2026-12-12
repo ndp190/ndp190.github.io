@@ -5,7 +5,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-import _ from "lodash";
 import Output from "./Output";
 import TermInfo from "./TermInfo";
 import {
@@ -16,13 +15,10 @@ import {
   HintsContainer,
   Input,
   KeyboardButton,
-  MobileBr,
-  MobileSpan,
   Wrapper,
 } from "./styles/Terminal.styled";
-import { argTab } from "../utils/funcs";
 import { useHomeContext } from "@/contexts";
-import { getMatchingPaths } from "@/utils/fileUtils";
+import { parseTerminalCommand, resolveVirtualPath, terminalCompletions, virtualNode } from "@/utils/terminalCommand";
 
 type Command = {
   cmd: string;
@@ -35,12 +31,14 @@ export const commands: Command = [
   { cmd: "cat", desc: "display file contents", tab: 10 },
   { cmd: "help", desc: "check available commands", tab: 9 },
   { cmd: "themes", desc: "check available themes", tab: 7 },
-  { cmd: "language", desc: "switch language (en/vn)", tab: 5 },
+  { cmd: "language", desc: "switch language (language set en|vn)", tab: 5 },
   { cmd: "clear", desc: "clear the terminal", tab: 8 },
   { cmd: "echo", desc: "print out anything", tab: 9 },
   { cmd: "history", desc: "view command history", tab: 6 },
   { cmd: "ls", desc: "list directory contents (-l for details)", tab: 11 },
-  { cmd: "tree", desc: "list contents of directories in a tree-like format", tab: 9 },
+  { cmd: "tree", desc: "show a directory tree", tab: 9 },
+  { cmd: "cd", desc: "change directory (cd .. to go up)", tab: 11 },
+  { cmd: "pwd", desc: "show the current directory", tab: 10 },
 ];
 
 interface Term {
@@ -48,6 +46,9 @@ interface Term {
   history: string[];
   rerender: boolean;
   index: number;
+  cwd?: string;
+  historySnapshot?: string[];
+  commandMessage?: string;
   clearHistory?: () => void;
   executeCommand?: (cmd: string) => void;
 }
@@ -67,6 +68,16 @@ interface TerminalProps {
 
 const HISTORY_STORAGE_KEY = 'terminal-history';
 const MAX_HISTORY_SIZE = 100;
+const MAX_COMMAND_LENGTH = 4096;
+
+type Entry = {
+  id: number;
+  input: string;
+  cwd: string;
+  parsed: ReturnType<typeof parseTerminalCommand>;
+  message?: string;
+  historySnapshot?: string[];
+};
 
 const loadHistoryFromStorage = (): string[] => {
   try {
@@ -74,7 +85,9 @@ const loadHistoryFromStorage = (): string[] => {
     if (stored) {
       const parsed = JSON.parse(stored);
       if (Array.isArray(parsed)) {
-        return parsed.slice(0, MAX_HISTORY_SIZE);
+        return parsed.filter((value): value is string =>
+          typeof value === "string" && value.length > 0 && value.length <= MAX_COMMAND_LENGTH
+        ).slice(0, MAX_HISTORY_SIZE);
       }
     }
   } catch {
@@ -100,7 +113,11 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
 
   const [inputVal, setInputVal] = useState("");
   // Commands executed in current session (for rendering output)
-  const [cmdHistory, setCmdHistory] = useState<string[]>([initialCommand]);
+  const [cwd, setCwd] = useState("");
+  const [cmdHistory, setCmdHistory] = useState<Entry[]>(() => [
+    { id: 0, input: initialCommand, cwd: "", parsed: parseTerminalCommand(initialCommand) },
+  ]);
+  const nextEntryId = useRef(1);
   // Stored history for arrow key navigation (current session + localStorage)
   const [arrowHistory, setArrowHistory] = useState<string[]>(() => {
     const stored = loadHistoryFromStorage();
@@ -111,9 +128,9 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
     return stored;
   });
   const [rerender, setRerender] = useState(false);
-  const [hints, setHints] = useState<string[]>([]);
+  const [hints, setHints] = useState<{ label: string; input: string }[]>([]);
   const [hintIndex, setHintIndex] = useState(-1); // -1 means no hint selected, 0+ means cycling through hints
-  const [originalInput, setOriginalInput] = useState(""); // Store input before cycling
+  const draft = useRef("");
   const [pointer, setPointer] = useState(-1);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -150,40 +167,56 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
     );
   }, []);
 
-  const handleChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      setRerender(false);
-      setInputVal(e.target.value);
-      // Reset hint cycling when user types manually
-      setHintIndex(-1);
-      setOriginalInput("");
-      setHints([]);
-    },
-    []
-  );
-
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setCmdHistory([inputVal, ...cmdHistory]);
-    setArrowHistory([inputVal, ...arrowHistory].slice(0, MAX_HISTORY_SIZE));
-    setInputVal("");
-    setRerender(true);
+  const resetHints = () => {
+    setHintIndex(-1);
     setHints([]);
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setRerender(false);
+    setInputVal(e.target.value);
     setPointer(-1);
+    resetHints();
   };
 
   const clearHistory = () => {
     setCmdHistory([]);
-    setHints([]);
+    resetHints();
   };
 
   const executeCommand = (cmd: string) => {
-    setCmdHistory([cmd, ...cmdHistory]);
-    setArrowHistory([cmd, ...arrowHistory].slice(0, MAX_HISTORY_SIZE));
+    if (!cmd.trim() || cmd.length > MAX_COMMAND_LENGTH) return;
+    const parsed = parseTerminalCommand(cmd);
+    const { command, args, incomplete } = parsed;
+    let message: string | undefined;
+    if (!incomplete && command === "cd") {
+      if (args.length > 1) {
+        message = "Usage: cd [directory]";
+      } else {
+        const path = args[0] ?? "~";
+        const next = resolveVirtualPath(path, cwd);
+        const node = virtualNode(allFileNode, next);
+        if (!node) message = `cd: ${path}: No such file or directory`;
+        else if (!node.isDirectory) message = `cd: ${path}: Not a directory`;
+        else setCwd(next);
+      }
+    }
+    const nextHistory = [cmd, ...arrowHistory].slice(0, MAX_HISTORY_SIZE);
+    const entry: Entry = { id: nextEntryId.current++, input: cmd, cwd, parsed, message };
+    if (command === "history") entry.historySnapshot = nextHistory;
+    if (!incomplete && command === "clear" && args.length === 0) clearHistory();
+    else setCmdHistory(previous => [entry, ...previous].slice(0, MAX_HISTORY_SIZE));
+    setArrowHistory(nextHistory);
     setInputVal("");
     setRerender(true);
-    setHints([]);
     setPointer(-1);
+    draft.current = "";
+    resetHints();
+  };
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    executeCommand(inputVal);
   };
 
   // Track mouse position to detect text selection (drag)
@@ -212,6 +245,8 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
     }, 150);
 
     if (!inputRef.current) return;
+    if (e.target instanceof Element &&
+        e.target.closest('a[href], button, input, textarea, select, [contenteditable="true"]')) return;
 
     // Don't focus if user dragged (was selecting)
     if (didDrag) {
@@ -253,138 +288,54 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
 
   // Keyboard Press
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing || e.altKey || e.metaKey) return;
     setRerender(false);
-    const ctrlI = e.ctrlKey && e.key.toLowerCase() === "i";
-    const ctrlL = e.ctrlKey && e.key.toLowerCase() === "l";
-    const ctrlU = e.ctrlKey && e.key.toLowerCase() === "u";
-
-    // if Tab or Ctrl + I
-    if (e.key === "Tab" || ctrlI) {
+    const key = e.key.toLowerCase();
+    if (key === "tab" || (e.ctrlKey && key === "i")) {
+      const matches = hints.length > 1
+        ? hints
+        : terminalCompletions(inputVal, commands.map(({ cmd }) => cmd), allFileNode, cwd);
+      if (matches.length === 0 || (e.shiftKey && hints.length < 2)) return;
       e.preventDefault();
-      if (!inputVal) return;
-
-      // If hints are already shown, cycle through them
-      if (hints.length > 1) {
-        const nextIndex = (hintIndex + 1) % hints.length;
-        setHintIndex(nextIndex);
-
-        // Store original input on first cycle
-        if (hintIndex === -1) {
-          setOriginalInput(inputVal);
-        }
-
-        // Update input with selected hint
-        const inputParts = _.split(originalInput || inputVal, " ");
-        const baseCmd = inputParts[0];
-
-        // Check if this is a path hint (contains /)
-        if (hints[nextIndex].includes("/")) {
-          setInputVal(`${baseCmd} ${hints[nextIndex]}`);
-        } else {
-          // Command hint
-          setInputVal(hints[nextIndex]);
-        }
-        return;
-      }
-
-      const inputParts = _.split(inputVal, " ");
-      const baseCmd = inputParts[0];
-
-      // Handle path autocomplete for cat, ls, tree commands
-      if (["cat", "ls", "tree"].includes(baseCmd) && inputParts.length >= 1) {
-        const partialPath = inputParts[1] || "";
-        const matchingPaths = getMatchingPaths(allFileNode, partialPath);
-
-        if (matchingPaths.length === 1) {
-          setInputVal(`${baseCmd} ${matchingPaths[0]}`);
-          setHints([]);
-          setHintIndex(-1);
-          setOriginalInput("");
-          return;
-        } else if (matchingPaths.length > 1) {
-          setHints(matchingPaths);
-          setHintIndex(0);
-          setOriginalInput(inputVal);
-          setInputVal(`${baseCmd} ${matchingPaths[0]}`);
-          return;
-        }
-        // If no paths match but we have a partial path, don't try command completion
-        if (partialPath) {
-          setHints([]);
-          setHintIndex(-1);
-          setOriginalInput("");
-          return;
-        }
-      }
-
-      // Command autocomplete
-      let hintsCmds: string[] = [];
-      commands.forEach(({ cmd }) => {
-        if (_.startsWith(cmd, inputVal)) {
-          hintsCmds = [...hintsCmds, cmd];
-        }
-      });
-
-      const returnedHints = argTab(inputVal, setInputVal, setHints, hintsCmds);
-      hintsCmds = returnedHints ? [...hintsCmds, ...returnedHints] : hintsCmds;
-
-      // if there are many commands to autocomplete
-      if (hintsCmds.length > 1) {
-        setHints(hintsCmds);
-        setHintIndex(0);
-        setOriginalInput(inputVal);
-        setInputVal(hintsCmds[0]);
-      }
-      // if only one command to autocomplete - complete it with a trailing space
-      else if (hintsCmds.length === 1) {
-        const currentCmd = _.split(inputVal, " ");
-        if (currentCmd.length === 1) {
-          // Single command - add trailing space for easy argument input
-          setInputVal(`${hintsCmds[0]} `);
-        } else {
-          // Command with arguments (e.g., themes set dark)
-          setInputVal(`${currentCmd[0]} ${currentCmd[1]} ${hintsCmds[0]}`);
-        }
-        setHints([]);
-        setHintIndex(-1);
-        setOriginalInput("");
-      }
+      const delta = e.shiftKey ? -1 : 1;
+      const next = hints.length > 1 ? (hintIndex + delta + matches.length) % matches.length : 0;
+      setHints(matches.length > 1 ? matches : []);
+      setHintIndex(matches.length > 1 ? next : -1);
+      setInputVal(matches[next].input);
+      return;
     }
-
-    // if Ctrl + U
-    if (ctrlU) {
-      setInputVal('');
+    if (key === "escape" && hints.length > 0) {
+      e.preventDefault();
+      resetHints();
+      return;
     }
-
-    // if Ctrl + L
-    if (ctrlL) {
+    if (e.ctrlKey && (key === "u" || (key === "c" &&
+        inputRef.current?.selectionStart === inputRef.current?.selectionEnd &&
+        !window.getSelection()?.toString()))) {
+      e.preventDefault();
+      setInputVal("");
+      setPointer(-1);
+      draft.current = "";
+      resetHints();
+      return;
+    }
+    if (e.ctrlKey && key === "l") {
+      e.preventDefault();
       clearHistory();
+      return;
     }
-
-    // Go previous cmd (use arrowHistory for navigation)
-    if (e.key === "ArrowUp") {
-      if (pointer >= arrowHistory.length) return;
-
-      if (pointer + 1 === arrowHistory.length) return;
-
+    if (key === "arrowup") {
+      if (pointer + 1 >= arrowHistory.length) return;
+      e.preventDefault();
+      if (pointer < 0) draft.current = inputVal;
+      setPointer(pointer + 1);
       setInputVal(arrowHistory[pointer + 1]);
-      setPointer(prevState => prevState + 1);
-      inputRef?.current?.blur();
-    }
-
-    // Go next cmd (use arrowHistory for navigation)
-    if (e.key === "ArrowDown") {
-      if (pointer < 0) return;
-
-      if (pointer === 0) {
-        setInputVal("");
-        setPointer(-1);
-        return;
-      }
-
-      setInputVal(arrowHistory[pointer - 1]);
-      setPointer(prevState => prevState - 1);
-      inputRef?.current?.blur();
+      resetHints();
+    } else if (key === "arrowdown" && pointer >= 0) {
+      e.preventDefault();
+      setPointer(pointer - 1);
+      setInputVal(pointer === 0 ? draft.current : arrowHistory[pointer - 1]);
+      resetHints();
     }
   };
 
@@ -409,17 +360,18 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
       {hints.length > 1 && (
         <HintsContainer>
           {hints.map((hCmd, idx) => (
-            <Hints key={hCmd} $highlighted={idx === hintIndex}>{hCmd}</Hints>
+            <Hints key={hCmd.label} $highlighted={idx === hintIndex}>{hCmd.label}</Hints>
           ))}
         </HintsContainer>
       )}
       <Form onSubmit={handleSubmit} ref={formRef}>
         <label htmlFor="terminal-input">
-          <TermInfo /> <MobileBr />
-          <MobileSpan>&#62;</MobileSpan>
+          <TermInfo cwd={cwd} />
         </label>
         <Input
           title="terminal-input"
+          aria-label="Terminal command"
+          placeholder=" "
           type="text"
           id="terminal-input"
           autoComplete="off"
@@ -428,6 +380,7 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
           autoCapitalize="off"
           ref={inputRef}
           value={inputVal}
+          maxLength={MAX_COMMAND_LENGTH}
           onKeyDown={handleKeyDown}
           onChange={handleChange}
           onFocus={() => setIsInputFocused(true)}
@@ -435,36 +388,37 @@ const Terminal: React.FC<TerminalProps> = ({ initialCommand = "about" }) => {
         />
       </Form>
 
-      {cmdHistory.map((cmdH, index) => {
-        const commandArray = _.split(_.trim(cmdH), " ");
-        const validCommand = _.find(commands, { cmd: commandArray[0] });
+      {cmdHistory.map((entry, index) => {
+        const { command, args, incomplete } = entry.parsed;
+        const validCommand = commands.some(({ cmd }) => cmd === command);
         const contextValue = {
-          arg: _.drop(commandArray),
+          arg: args,
           history: arrowHistory,
-          rerender,
+          historySnapshot: entry.historySnapshot,
           index,
+          cwd: entry.cwd,
+          commandMessage: entry.message,
+          rerender,
           clearHistory,
           executeCommand,
         };
-        // Use stable key: position from end stays constant as new commands are prepended
-        const stableKey = `${cmdHistory.length - index}-${cmdH}`;
         return (
-          <div key={stableKey}>
+          <div key={entry.id}>
             <div>
-              <TermInfo />
-              <MobileBr />
-              <MobileSpan>&#62;</MobileSpan>
-              <span data-testid="input-command">{cmdH}</span>
+              <TermInfo cwd={entry.cwd} />
+              <span data-testid="input-command">{entry.input}</span>
             </div>
-            {validCommand ? (
+            {incomplete ? (
+              <CmdNotFound>Syntax error: unfinished quote or escape</CmdNotFound>
+            ) : validCommand ? (
               <termContext.Provider value={contextValue}>
-                <Output index={index} cmd={commandArray[0]} />
+                <Output index={index} cmd={command} />
               </termContext.Provider>
-            ) : cmdH === "" ? (
+            ) : !command ? (
               <Empty />
             ) : (
               <CmdNotFound data-testid={`not-found-${index}`}>
-                command not found: {cmdH}
+                command not found: {entry.input}
               </CmdNotFound>
             )}
           </div>

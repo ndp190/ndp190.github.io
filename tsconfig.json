@@ -27,7 +27,7 @@
     },
 
     /* Types */
-    "types": ["vitest/globals"]
+    "types": ["node", "vitest/globals"]
   },
   "include": ["src", "scripts"],
   "exclude": ["node_modules", "src/test", "src/__tests__"]

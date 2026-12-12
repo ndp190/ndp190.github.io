@@ -5,5 +5,7 @@ export interface FileNode {
   size?: number;
   timestamp?: number;
   content?: string;
+  linkTarget?: string;
+  ongoing?: boolean;
   children?: FileNode[];
 }

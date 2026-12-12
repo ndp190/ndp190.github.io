@@ -81,6 +81,10 @@ export const Link = styled.a`
 `;
 
 export const BlogLink = styled.span`
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  text-align: start;
   color: ${({ theme }) => theme.colors?.secondary};
   cursor: pointer;
   border-bottom: 1px dashed ${({ theme }) => theme.colors?.secondary};
@@ -98,5 +102,16 @@ export const BlogList = styled.div`
 
   .file-info {
     color: ${({ theme }) => theme.colors?.text?.[300]};
+  }
+`;
+
+export const ProjectList = styled(BlogList)`
+  white-space: normal;
+  overflow-wrap: anywhere;
+  & > div { margin-bottom: 0.3rem; }
+  a { white-space: normal; }
+  .project-desc { display: block; padding-inline-start: 10ch; font-size: 0.875em; }
+  @media (max-width: 550px) {
+    .project-desc { padding-inline-start: 0; }
   }
 `;

@@ -1,8 +1,8 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './local-fixtures.js';
 
 test.describe('Weather Feature', () => {
   test('should display weather for Calamvale, Brisbane QLD', async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
 
     // Wait for the about section to load
     await page.waitForSelector('[data-testid="about"]');
@@ -24,7 +24,7 @@ test.describe('Weather Feature', () => {
   test('weather section should be centered and aligned on desktop', async ({ page }) => {
     // Set viewport to desktop size
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
 
     // Wait for weather section to load
     await page.waitForSelector('[data-testid="weather-section"]');
@@ -85,7 +85,7 @@ test.describe('Weather Feature', () => {
 
 test.describe('Social Links', () => {
   test('should display social links with icons and open in new tab', async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
 
     // Wait for the about section to load
     await page.waitForSelector('[data-testid="about"]');
@@ -126,7 +126,7 @@ test.describe('Social Links', () => {
   });
 
   test('project links should open in new tab', async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
     await page.waitForSelector('[data-testid="about"]');
 
     // Check project links have target="_blank"
@@ -142,7 +142,7 @@ test.describe('Social Links', () => {
 
 test.describe('Text Selection', () => {
   test('should allow text selection with triple-click', async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
 
     // Wait for the about section to load
     await page.waitForSelector('[data-testid="about"]');
@@ -166,32 +166,28 @@ test.describe('Text Selection', () => {
     expect(selectedText.length).toBeGreaterThan(0);
   });
 
-  // Skip: Playwright's mouse events don't propagate to document-level handlers correctly
-  // The drag detection logic is verified to work in real browsers via manual testing
-  test.skip('should not focus input after mouse drag', async ({ page }) => {
-    await page.goto('http://localhost:3000');
-    await page.waitForSelector('[data-testid="about"]');
+  test('drag selection does not steal focus back to the terminal prompt', async ({ page }) => {
+    await page.goto('/');
+    const heading = page.getByText('Projects:', { exact: true });
+    await expect(heading).toBeVisible();
+    const textBounds = await heading.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const { x, y, width, height } = range.getBoundingClientRect();
+      return { x, y, width, height };
+    });
 
-    const textElement = await page.getByText("Projects:");
-    const box = await textElement.boundingBox();
+    await page.mouse.move(textBounds.x + 1, textBounds.y + textBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(textBounds.x + textBounds.width, textBounds.y + textBounds.height / 2, { steps: 10 });
+    await page.mouse.up();
 
-    if (box) {
-      await page.mouse.move(box.x + 5, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width - 5, box.y + box.height / 2, { steps: 10 });
-      await page.mouse.up();
-      await page.waitForTimeout(50);
-
-      const inputFocused = await page.evaluate(() => {
-        const input = document.querySelector('input[title="terminal-input"]');
-        return document.activeElement === input;
-      });
-      expect(inputFocused).toBe(false);
-    }
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toContain('Projects');
+    await expect(page.locator('input[title="terminal-input"]')).not.toBeFocused();
   });
 
   test('should focus input on simple click (no drag)', async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
 
     // Wait for terminal to load
     await page.waitForSelector('[data-testid="terminal-wrapper"]');
@@ -212,7 +208,7 @@ test.describe('Text Selection', () => {
   });
 
   test('blog list font size should be 1rem (16px)', async ({ page }) => {
-    await page.goto('http://localhost:3000');
+    await page.goto('/');
 
     // Wait for the about section to load
     await page.waitForSelector('[data-testid="about"]');

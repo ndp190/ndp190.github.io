@@ -1,7 +1,9 @@
 import { useHomeContext } from "@/contexts";
 import { FileNode } from "@/types/files";
-import React from "react";
-import { Wrapper } from "../styles/Output.styled";
+import React, { useContext } from "react";
+import { UsageDiv, Wrapper } from "../styles/Output.styled";
+import { termContext } from "../Terminal";
+import { resolveVirtualPath, virtualNode } from "@/utils/terminalCommand";
 
 function renderNodeTree(node: FileNode, isLastList: boolean[] = []): string {
   const { name, children, isDirectory } = node;
@@ -26,9 +28,15 @@ function renderNodeTree(node: FileNode, isLastList: boolean[] = []): string {
 
 const Tree: React.FC = () => {
   const { allFileNode } = useHomeContext();
+  const { arg, cwd } = useContext(termContext);
+  if (arg.length > 1 || arg[0]?.startsWith("-")) return <UsageDiv>Usage: tree [path]</UsageDiv>;
+  const path = arg[0] ?? ".";
+  const node = virtualNode(allFileNode, resolveVirtualPath(path, cwd));
+  if (!node) return <Wrapper>tree: {path}: No such file or directory</Wrapper>;
+  if (!node.isDirectory) return <Wrapper>tree: {path}: Not a directory</Wrapper>;
   return (
     <Wrapper>
-      <pre>{renderNodeTree(allFileNode)}</pre>
+      <pre>{renderNodeTree(node)}</pre>
     </Wrapper>
   );
 };

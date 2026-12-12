@@ -1,12 +1,12 @@
 import styled from "styled-components";
 
 export const Wrapper = styled.div`
-  padding: 1.25rem;
-  padding-top: 0.75rem;
+  padding: 0.5rem 0.6rem 1rem;
+  min-height: 0;
 
   display: flex;
   flex-direction: column-reverse;
-  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 32px);
   max-width: 100vw;
   overflow-y: auto;
   overflow-x: hidden;
@@ -22,33 +22,38 @@ export const Empty = styled.div`
   margin-bottom: 0.25rem;
 `;
 
-export const MobileSpan = styled.span`
-  line-height: 1.5rem;
-  margin-right: 0.75rem;
-
-  @media (min-width: 550px) {
-    display: none;
-  }
-`;
-
-export const MobileBr = styled.br`
-  @media (min-width: 550px) {
-    display: none;
-  }
-`;
-
 export const Form = styled.form`
-  @media (min-width: 550px) {
-    display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin-top: 0.65rem;
+  position: relative;
+
+  label { display: contents; }
+
+  &:has(input:focus:placeholder-shown)::after {
+    content: "";
+    grid-column: 2;
+    grid-row: 2;
+    width: 0.9ch;
+    height: 1.02em;
+    margin-top: 0.1em;
+    border: 1px solid currentColor;
+    pointer-events: none;
+    z-index: 1;
   }
 `;
 
 export const Input = styled.input`
-  flex-grow: 1;
+  grid-column: 2;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  caret-color: currentColor !important;
 
-  @media (max-width: 550px) {
-    min-width: 85%;
-  }
+  &:focus:placeholder-shown { caret-color: transparent !important; }
 `;
 
 export const HintsContainer = styled.div`

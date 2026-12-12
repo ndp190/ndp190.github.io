@@ -16,15 +16,12 @@ const Language: React.FC = () => {
   const { arg, rerender, index } = useContext(termContext);
   const { language, setLanguage } = useLanguageContext();
 
-  // Only set language for the most recent command (index 0) to avoid race conditions
-  // where older commands in history also have rerender=true and would override the new setting
+  const [action, requestedLanguage] = arg;
+  const isValidArg = action === "set" && languages.includes(requestedLanguage as LanguageType) && arg.length === 2;
+  // A previously rendered command does not mutate the current session.
   useEffect(() => {
-    if (index === 0 && rerender && arg[0] === "set" && languages.includes(arg[1] as LanguageType)) {
-      setLanguage(arg[1] as LanguageType);
-    }
-  }, [index, arg, rerender, setLanguage]);
-
-  const isValidArg = arg[0] === "set" && languages.includes(arg[1] as LanguageType) && arg.length === 2;
+    if (index === 0 && rerender && isValidArg) setLanguage(requestedLanguage as LanguageType);
+  }, [index, isValidArg, requestedLanguage, rerender, setLanguage]);
 
   if (arg.length > 0 && !isValidArg) {
     return (

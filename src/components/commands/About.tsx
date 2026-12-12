@@ -1,4 +1,4 @@
-import { useContext, useState, useEffect } from "react";
+import { useContext, useState, useEffect, useRef } from "react";
 import {
   BlogLink,
   BlogList,
@@ -9,12 +9,15 @@ import {
   PreName,
   PreNameMobile,
   PreWrapper,
+  ProjectList,
   Seperator,
   WeatherSection,
   WeatherInfo,
 } from "../styles/Welcome.styled";
 import { useHomeContext } from "@/contexts";
 import { termContext } from "../Terminal";
+import BlogTerminalPopup from "../BlogTerminalPopup";
+import { projects } from "@/data/projects";
 import { FileNode } from "@/types/files";
 import { fetchWeather, getWeatherType, WeatherData } from "@/utils/weatherService";
 import { getWeatherAsciiArt, loadingArt } from "@/utils/weatherAsciiArt";
@@ -31,19 +34,6 @@ const puns = [
   "Phuc, Phuc, and away, read my blog for a bright new day.",
   "Phuc-ing amazing, this blog overflowing with creative brainstorming.",
   "Phuc'ed with words, sharing my life through this blog, with so many tales to be heard."
-];
-
-const projects = [
-  {
-    title: "Nguyen talk - podcast landing page",
-    desc: "A landing page for a podcast series featuring career discussions and interviews.",
-    url: "https://nguyentalk.com/",
-  },
-  {
-    title: "Cokie typo fashion ecommerce",
-    desc: "An ecommerce web application where users can browse various products and make purchases.",
-    url: "https://cokie.store/",
-  },
 ];
 
 // Get blog posts from file tree
@@ -100,10 +90,15 @@ const About: React.FC = () => {
     fetchWeather().then(setWeather);
   }, []);
 
-  const handleBlogClick = (filePath: string) => {
-    if (executeCommand) {
-      executeCommand(`cat ${filePath}`);
-    }
+  const [openBlog, setOpenBlog] = useState<{ filePath: string; fileName: string } | null>(null);
+  const blogTrigger = useRef<HTMLButtonElement | null>(null);
+  const showBlog = (trigger: HTMLButtonElement, filePath: string, fileName: string) => {
+    blogTrigger.current = trigger;
+    setOpenBlog({ filePath, fileName });
+  };
+  const closeBlog = () => {
+    setOpenBlog(null);
+    requestAnimationFrame(() => blogTrigger.current?.focus());
   };
 
   const handleBookmarkClick = (bookmarkKey: string) => {
@@ -114,6 +109,7 @@ const About: React.FC = () => {
 
   return (
     <HeroContainer data-testid="about">
+      {openBlog && <BlogTerminalPopup {...openBlog} onClose={closeBlog} />}
       <div className="info-section">
         <PreName>
           {`
@@ -152,7 +148,16 @@ const About: React.FC = () => {
                 return (
                   <div key={post.name}>
                     <span className="file-info">{size}  {date}  </span>
-                    <BlogLink onClick={() => handleBlogClick(filePath)}>
+                    <BlogLink as="button" type="button" aria-haspopup="dialog"
+                      onClick={event => showBlog(event.currentTarget, filePath, post.name)}
+                      onKeyDown={event => {
+                        if (event.key === "Enter") event.preventDefault();
+                      }}
+                      onKeyUp={event => {
+                        if (event.key !== "Enter") return;
+                        event.preventDefault();
+                        showBlog(event.currentTarget, filePath, post.name);
+                      }}>
                       {post.name}
                     </BlogLink>
                   </div>
@@ -180,12 +185,19 @@ const About: React.FC = () => {
           </>
         )}
         <div>
-          <div>Projects:</div>
-          {projects.map(({ title, desc, url }) => (
-            <div key={title}>
-              - <Link href={url} target="_blank" rel="noopener noreferrer">{title}</Link>: {desc}
-            </div>
-          ))}
+          <div><span>Projects:</span> (<Cmd>ls -l project</Cmd>)</div>
+          <ProjectList>
+            {projects.map(({ title, desc, url, started, ongoing }) => (
+              <div key={title}>
+                <time dateTime={started} className="file-info">
+                  {new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(started))}
+                </time>{"  "}
+                {url ? <Link href={url} target="_blank" rel="noopener noreferrer">{title}</Link> : <strong>{title}</strong>}
+                {ongoing && <> <span aria-hidden="true">🚧</span></>}
+                <span className="project-desc">{desc}</span>
+              </div>
+            ))}
+          </ProjectList>
         <div>
           Reach me at:{" "}
           <Link href="https://github.com/ndp190" target="_blank" rel="noopener noreferrer"><GitHubIcon />GitHub</Link>{" | "}

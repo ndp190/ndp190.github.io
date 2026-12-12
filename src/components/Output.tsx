@@ -19,9 +19,9 @@ type Props = {
 };
 
 const Output: React.FC<Props> = ({ index, cmd }) => {
-  const { arg } = useContext(termContext);
+  const { arg, cwd, commandMessage } = useContext(termContext);
 
-  const specialCmds = ["socials", "themes", "language", "echo", "cat", "ls"];
+  const specialCmds = ["socials", "themes", "language", "echo", "cat", "ls", "tree", "cd"];
 
   // return 'Usage: <cmd>' if command arg is not valid
   if (!specialCmds.includes(cmd) && arg.length > 0)
@@ -33,6 +33,8 @@ const Output: React.FC<Props> = ({ index, cmd }) => {
         {
           about: <About />,
           cat: <Cat />,
+          cd: commandMessage ? <GeneralOutput>{commandMessage}</GeneralOutput> : null,
+          pwd: <GeneralOutput>{`/${cwd ?? ""}`}</GeneralOutput>,
           clear: <Clear />,
           echo: <Echo />,
           education: <GeneralOutput>Education command - coming soon</GeneralOutput>,
